@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+faiss_index/
+bm25_index.pkl
+chat_history.json
+chat_history_*.md
+.env

@@ -1,0 +1,21 @@
+[project]
+name = "rag-tutorial"
+version = "0.1.0"
+description = "RAG tutorial with FAISS + BM25 + RRF hybrid search"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "langchain>=0.2.0",
+    "langchain-community>=0.2.0",
+    "langchain-core>=0.2.0",
+    "langchain-text-splitters>=0.2.0",
+    "langchain-ollama>=0.1.0",
+    "faiss-cpu>=1.7.4",
+    "rank-bm25>=0.2.2",
+    "ollama>=0.1.0",
+    "python-dotenv>=1.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
