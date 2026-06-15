@@ -392,12 +392,15 @@
         let queryCount = 0;
         let isReady = false;
         let chatHistory = [];
+        let currentStreamController = null; // AbortController for current SSE stream
+
+        let statusIntervalId = null;
 
         // Initialize
         document.addEventListener('DOMContentLoaded', () => {
             checkStatus();
             loadHistory();
-            setInterval(checkStatus, 30000); // Check every 30s
+            statusIntervalId = setInterval(checkStatus, 30000); // Check every 30s
         });
 
         async function checkStatus() {
@@ -425,7 +428,9 @@
                 const statusDot = document.getElementById('statusDot');
                 const statusText = document.getElementById('statusText');
                 statusDot.className = 'status-dot error';
-                statusText.textContent = '连接失败';
+                statusText.textContent = '连接失败，重试中...';
+                // Don't use setTimeout — it stacks with setInterval and causes request storms.
+                // The setInterval will retry naturally in 30s.
             }
         }
 
@@ -689,22 +694,29 @@
         }
 
         async function clearChat() {
+            // Abort any ongoing SSE stream
+            if (currentStreamController) {
+                currentStreamController.abort();
+                currentStreamController = null;
+            }
+
             const chatContainer = document.getElementById('chatContainer');
-            chatContainer.innerHTML = '';
-            document.getElementById('welcome').style.display = 'block';
+            // Remove messages only, keep the welcome div
+            const messages = chatContainer.querySelectorAll('.message');
+            messages.forEach(msg => msg.remove());
 
-            // Clear conversation context and generate new session
-            try {
-                await fetch('/api/session/clear', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({ session_id: sessionId })
-                });
-            } catch (e) {}
+            const welcome = document.getElementById('welcome');
+            if (welcome) welcome.style.display = 'block';
 
-            // New session ID
+            // New session ID first
             sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-            localStorage.setItem('rag_session_id', sessionId);
+
+            // Clear conversation context (fire-and-forget)
+            fetch('/api/session/clear', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ session_id: sessionId })
+            }).catch(() => {});
         }
 
         // Theme toggle
@@ -736,12 +748,8 @@
             }
         })();
 
-        // Session ID for conversation context
-        let sessionId = localStorage.getItem('rag_session_id');
-        if (!sessionId) {
-            sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-            localStorage.setItem('rag_session_id', sessionId);
-        }
+        // Session ID for conversation context — unique per tab (not shared in localStorage)
+        let sessionId = 'session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
 
         function handleKeyPress(event) {
             if (event.key === 'Enter' && !document.getElementById('sendBtn').disabled) {
@@ -759,6 +767,11 @@
             const query = input.value.trim();
 
             if (!query || !isReady) return;
+
+            // Abort any previous stream still running
+            if (currentStreamController) {
+                currentStreamController.abort();
+            }
 
             // Clear input
             input.value = '';
@@ -779,13 +792,17 @@
             let fullAnswer = '';
             let sources = null;
 
+            // Create AbortController for this request
+            currentStreamController = new AbortController();
+
             try {
                 const response = await fetch('/api/query/stream', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({ query, session_id: sessionId })
+                    body: JSON.stringify({ query, session_id: sessionId }),
+                    signal: currentStreamController.signal
                 });
 
                 const reader = response.body.getReader();
@@ -867,7 +884,16 @@
                 renderHistory();
 
             } catch (error) {
-                messageDiv.querySelector('.bubble').innerHTML = `<span style="color:#dc2626">请求失败: ${escapeHtml(error.message)}</span>`;
+                if (error.name === 'AbortError') {
+                    // Stream was intentionally aborted (e.g., clearChat or new query)
+                    if (contentEl.parentNode) {
+                        contentEl.classList.remove('streaming-content');
+                    }
+                } else {
+                    messageDiv.querySelector('.bubble').innerHTML = `<span style="color:#dc2626">请求失败: ${escapeHtml(error.message)}</span>`;
+                }
+            } finally {
+                currentStreamController = null;
             }
 
             scrollToBottom();

@@ -651,6 +651,8 @@ if __name__ == '__main__':
     if init_rag_system():
         print("\nStarting web server...")
         print("Open http://localhost:5000 in your browser")
-        app.run(host='0.0.0.0', port=5000, debug=False)
+        from werkzeug.serving import WSGIRequestHandler
+        WSGIRequestHandler.protocol_version = "HTTP/1.1"
+        app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)
     else:
         print("Failed to initialize RAG system!")
